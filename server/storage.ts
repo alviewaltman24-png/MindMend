@@ -1,38 +1,50 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { 
+  type JournalEntry, 
+  type InsertJournalEntry,
+  type AISuggestion,
+  type InsertAISuggestion
+} from "@shared/schema";
+import { db } from "./db";
+import { journalEntries, aiSuggestions } from "@shared/schema";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  createJournalEntry(entry: InsertJournalEntry): Promise<JournalEntry>;
+  getJournalEntries(): Promise<JournalEntry[]>;
+  getJournalEntry(id: string): Promise<JournalEntry | undefined>;
+  
+  createAISuggestion(suggestion: InsertAISuggestion): Promise<AISuggestion>;
+  getAISuggestionsByEntry(entryId: string): Promise<AISuggestion[]>;
+  updateAISuggestionAccepted(id: string, accepted: number): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DbStorage implements IStorage {
+  async createJournalEntry(entry: InsertJournalEntry): Promise<JournalEntry> {
+    const [newEntry] = await db.insert(journalEntries).values(entry).returning();
+    return newEntry;
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getJournalEntries(): Promise<JournalEntry[]> {
+    return await db.select().from(journalEntries).orderBy(desc(journalEntries.createdAt));
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async getJournalEntry(id: string): Promise<JournalEntry | undefined> {
+    const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
+    return entry;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createAISuggestion(suggestion: InsertAISuggestion): Promise<AISuggestion> {
+    const [newSuggestion] = await db.insert(aiSuggestions).values(suggestion).returning();
+    return newSuggestion;
+  }
+
+  async getAISuggestionsByEntry(entryId: string): Promise<AISuggestion[]> {
+    return await db.select().from(aiSuggestions).where(eq(aiSuggestions.entryId, entryId));
+  }
+
+  async updateAISuggestionAccepted(id: string, accepted: number): Promise<void> {
+    await db.update(aiSuggestions).set({ accepted }).where(eq(aiSuggestions.id, id));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DbStorage();
