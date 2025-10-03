@@ -12,6 +12,7 @@ export interface IStorage {
   createJournalEntry(entry: InsertJournalEntry): Promise<JournalEntry>;
   getJournalEntries(): Promise<JournalEntry[]>;
   getJournalEntry(id: string): Promise<JournalEntry | undefined>;
+  updateJournalEntry(id: string, responses: string[]): Promise<JournalEntry | undefined>;
   
   createAISuggestion(suggestion: InsertAISuggestion): Promise<AISuggestion>;
   getAISuggestionsByEntry(entryId: string): Promise<AISuggestion[]>;
@@ -31,6 +32,15 @@ export class DbStorage implements IStorage {
   async getJournalEntry(id: string): Promise<JournalEntry | undefined> {
     const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
     return entry;
+  }
+
+  async updateJournalEntry(id: string, responses: string[]): Promise<JournalEntry | undefined> {
+    const [updatedEntry] = await db
+      .update(journalEntries)
+      .set({ responses })
+      .where(eq(journalEntries.id, id))
+      .returning();
+    return updatedEntry;
   }
 
   async createAISuggestion(suggestion: InsertAISuggestion): Promise<AISuggestion> {

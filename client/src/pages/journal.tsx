@@ -25,28 +25,32 @@ export default function Journal() {
     thinkingError: string;
     reframedThought: string;
   } | null>(null);
-  const [currentEntryId, setCurrentEntryId] = useState<string | null>(null);
 
   const { data: entries = [] } = useQuery<JournalEntry[]>({
     queryKey: ["/api/journal-entries"],
   });
 
+  const latestEntry = entries[0];
+
   const updateEntryMutation = useMutation({
-    mutationFn: async (data: { emotion: string; intensity: number; responses: string[] }) => {
-      return await apiRequest("/api/journal-entries", {
-        method: "POST",
-        body: JSON.stringify(data),
+    mutationFn: async (data: { id: string; responses: string[] }) => {
+      return await apiRequest<JournalEntry>(`/api/journal-entries/${data.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ responses: data.responses }),
       });
     },
-    onSuccess: (data: JournalEntry) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
-      setCurrentEntryId(data.id);
     },
   });
 
   const analyzeThoughtMutation = useMutation({
     mutationFn: async (thought: string) => {
-      return await apiRequest("/api/analyze-thought", {
+      return await apiRequest<{
+        thinkingError: string;
+        reframedThought: string;
+        explanation: string;
+      }>("/api/analyze-thought", {
         method: "POST",
         body: JSON.stringify({ thought }),
       });
@@ -73,19 +77,18 @@ export default function Journal() {
     },
   });
 
-  const latestEntry = entries[0];
-
   const handleNext = (response: string) => {
     const newResponses = [...responses, response];
     setResponses(newResponses);
     
     if (currentStep === PROMPTS.length) {
-      const emotion = latestEntry?.emotion || "neutral";
-      const intensity = latestEntry?.intensity || 5;
-      
+      if (!latestEntry) {
+        console.error("No entry found to update");
+        return;
+      }
+
       updateEntryMutation.mutate({
-        emotion,
-        intensity,
+        id: latestEntry.id,
         responses: newResponses,
       });
 
@@ -108,9 +111,9 @@ export default function Journal() {
   };
 
   const handleAcceptSuggestion = () => {
-    if (aiAnalysis && currentEntryId) {
+    if (aiAnalysis && latestEntry) {
       saveAISuggestionMutation.mutate({
-        entryId: currentEntryId,
+        entryId: latestEntry.id,
         originalThought: responses[2] || responses[0],
         thinkingError: aiAnalysis.thinkingError,
         reframedThought: aiAnalysis.reframedThought,
@@ -135,7 +138,6 @@ export default function Journal() {
                 setResponses([]);
                 setIsComplete(false);
                 setAiAnalysis(null);
-                setCurrentEntryId(null);
               }}
               data-testid="button-new-entry"
             >

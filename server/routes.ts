@@ -39,6 +39,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.patch("/api/journal-entries/:id", async (req, res) => {
+    try {
+      const { responses } = req.body;
+      
+      if (!responses || !Array.isArray(responses)) {
+        return res.status(400).json({ error: "Responses array is required" });
+      }
+
+      const entry = await storage.updateJournalEntry(req.params.id, responses);
+      
+      if (!entry) {
+        return res.status(404).json({ error: "Entry not found" });
+      }
+
+      res.json(entry);
+    } catch (error) {
+      console.error("Error updating journal entry:", error);
+      res.status(500).json({ error: "Failed to update journal entry" });
+    }
+  });
+
   app.post("/api/analyze-thought", async (req, res) => {
     try {
       const { thought } = req.body;

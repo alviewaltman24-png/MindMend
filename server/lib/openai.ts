@@ -51,8 +51,18 @@ Analyze the user's thought and respond with JSON in this exact format:
       reframedThought: result.reframedThought || thought,
       explanation: result.explanation || "",
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error("OpenAI API error:", error);
+    
+    // Graceful fallback when OpenAI is unavailable or quota exceeded
+    if (error?.status === 429 || error?.code === 'insufficient_quota') {
+      return {
+        thinkingError: "Cognitive Distortion",
+        reframedThought: "This thought pattern may contain cognitive distortions. Try to identify specific thinking errors and consider more balanced perspectives.",
+        explanation: "AI analysis is temporarily unavailable. Please review the pattern library for guidance on reframing your thoughts.",
+      };
+    }
+    
     throw new Error("Failed to analyze thought pattern");
   }
 }
