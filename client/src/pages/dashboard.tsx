@@ -1,30 +1,50 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmotionCheckIn } from "@/components/emotion-check-in";
 import { EntryCard } from "@/components/entry-card";
 import { PlusCircle } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { JournalEntry } from "@shared/schema";
 
 export default function Dashboard() {
+  const [, setLocation] = useLocation();
   const [showCheckIn, setShowCheckIn] = useState(false);
 
-  const recentEntries = [
-    {
-      id: "1",
-      date: "Oct 2, 2025",
-      emotion: "anxious",
-      intensity: 7,
-      excerpt: "Today I had a difficult conversation with my manager about my performance. I kept thinking that one mistake would ruin everything, but I'm learning to challenge that thought...",
+  const { data: entries = [], isLoading } = useQuery<JournalEntry[]>({
+    queryKey: ["/api/journal-entries"],
+  });
+
+  const createEntryMutation = useMutation({
+    mutationFn: async (data: { emotion: string; intensity: number }) => {
+      return await apiRequest("/api/journal-entries", {
+        method: "POST",
+        body: JSON.stringify({
+          emotion: data.emotion,
+          intensity: data.intensity,
+          responses: [],
+        }),
+      });
     },
-    {
-      id: "2",
-      date: "Oct 1, 2025",
-      emotion: "calm",
-      intensity: 4,
-      excerpt: "Practiced recognizing my all-or-nothing thinking patterns. Starting to notice when I catastrophize situations and trying to find middle ground...",
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
+      setShowCheckIn(false);
+      setLocation("/journal");
     },
-  ];
+  });
+
+  const handleCheckInComplete = (emotion: string, intensity: number) => {
+    createEntryMutation.mutate({ emotion, intensity });
+  };
+
+  const recentEntries = entries.slice(0, 3);
+
+  const formatDate = (date: Date | string) => {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    return dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-8">
@@ -48,10 +68,7 @@ export default function Dashboard() {
         </Card>
       ) : (
         <EmotionCheckIn
-          onComplete={(emotion, intensity) => {
-            console.log("Check-in complete:", { emotion, intensity });
-            setShowCheckIn(false);
-          }}
+          onComplete={handleCheckInComplete}
         />
       )}
 
@@ -66,18 +83,34 @@ export default function Dashboard() {
           </Button>
         </div>
 
-        <div className="grid gap-4">
-          {recentEntries.map((entry) => (
-            <EntryCard key={entry.id} {...entry} />
-          ))}
-        </div>
-
-        {recentEntries.length > 0 && (
-          <Button variant="ghost" className="w-full" asChild>
-            <Link href="/history" data-testid="link-view-all">
-              View all entries
-            </Link>
-          </Button>
+        {isLoading ? (
+          <Card className="p-8 text-center">
+            <p className="text-muted-foreground">Loading entries...</p>
+          </Card>
+        ) : recentEntries.length > 0 ? (
+          <>
+            <div className="grid gap-4">
+              {recentEntries.map((entry) => (
+                <EntryCard
+                  key={entry.id}
+                  id={entry.id}
+                  date={formatDate(entry.createdAt)}
+                  emotion={entry.emotion}
+                  intensity={entry.intensity}
+                  excerpt={entry.responses[0] || "No content yet"}
+                />
+              ))}
+            </div>
+            <Button variant="ghost" className="w-full" asChild>
+              <Link href="/history" data-testid="link-view-all">
+                View all entries
+              </Link>
+            </Button>
+          </>
+        ) : (
+          <Card className="p-8 text-center">
+            <p className="text-muted-foreground">No entries yet. Start your first check-in above.</p>
+          </Card>
         )}
       </div>
     </div>

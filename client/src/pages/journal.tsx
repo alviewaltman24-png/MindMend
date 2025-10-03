@@ -1,10 +1,13 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { JournalPrompt } from "@/components/journal-prompt";
 import { AIReframeCard } from "@/components/ai-reframe-card";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CheckCircle } from "lucide-react";
-import { Link } from "wouter";
+import { CheckCircle, Loader2 } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import type { JournalEntry } from "@shared/schema";
 
 const PROMPTS = [
   "What situation or thought is troubling you right now?",
@@ -14,14 +17,83 @@ const PROMPTS = [
 ];
 
 export default function Journal() {
+  const [, setLocation] = useLocation();
   const [currentStep, setCurrentStep] = useState(1);
   const [responses, setResponses] = useState<string[]>([]);
   const [isComplete, setIsComplete] = useState(false);
+  const [aiAnalysis, setAiAnalysis] = useState<{
+    thinkingError: string;
+    reframedThought: string;
+  } | null>(null);
+  const [currentEntryId, setCurrentEntryId] = useState<string | null>(null);
+
+  const { data: entries = [] } = useQuery<JournalEntry[]>({
+    queryKey: ["/api/journal-entries"],
+  });
+
+  const updateEntryMutation = useMutation({
+    mutationFn: async (data: { emotion: string; intensity: number; responses: string[] }) => {
+      return await apiRequest("/api/journal-entries", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+    },
+    onSuccess: (data: JournalEntry) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/journal-entries"] });
+      setCurrentEntryId(data.id);
+    },
+  });
+
+  const analyzeThoughtMutation = useMutation({
+    mutationFn: async (thought: string) => {
+      return await apiRequest("/api/analyze-thought", {
+        method: "POST",
+        body: JSON.stringify({ thought }),
+      });
+    },
+    onSuccess: (data) => {
+      setAiAnalysis({
+        thinkingError: data.thinkingError,
+        reframedThought: data.reframedThought,
+      });
+    },
+  });
+
+  const saveAISuggestionMutation = useMutation({
+    mutationFn: async (data: {
+      entryId: string;
+      originalThought: string;
+      thinkingError: string;
+      reframedThought: string;
+    }) => {
+      return await apiRequest("/api/ai-suggestions", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+    },
+  });
+
+  const latestEntry = entries[0];
 
   const handleNext = (response: string) => {
-    setResponses([...responses, response]);
+    const newResponses = [...responses, response];
+    setResponses(newResponses);
     
     if (currentStep === PROMPTS.length) {
+      const emotion = latestEntry?.emotion || "neutral";
+      const intensity = latestEntry?.intensity || 5;
+      
+      updateEntryMutation.mutate({
+        emotion,
+        intensity,
+        responses: newResponses,
+      });
+
+      const mainThought = newResponses[2] || newResponses[0];
+      if (mainThought) {
+        analyzeThoughtMutation.mutate(mainThought);
+      }
+      
       setIsComplete(true);
     } else {
       setCurrentStep(currentStep + 1);
@@ -32,6 +104,17 @@ export default function Journal() {
     if (currentStep > 1) {
       setCurrentStep(currentStep - 1);
       setResponses(responses.slice(0, -1));
+    }
+  };
+
+  const handleAcceptSuggestion = () => {
+    if (aiAnalysis && currentEntryId) {
+      saveAISuggestionMutation.mutate({
+        entryId: currentEntryId,
+        originalThought: responses[2] || responses[0],
+        thinkingError: aiAnalysis.thinkingError,
+        reframedThought: aiAnalysis.reframedThought,
+      });
     }
   };
 
@@ -51,6 +134,8 @@ export default function Journal() {
                 setCurrentStep(1);
                 setResponses([]);
                 setIsComplete(false);
+                setAiAnalysis(null);
+                setCurrentEntryId(null);
               }}
               data-testid="button-new-entry"
             >
@@ -62,11 +147,23 @@ export default function Journal() {
           </div>
         </Card>
 
-        <AIReframeCard
-          originalThought="I always mess things up. Nothing I do is ever good enough."
-          thinkingError="All-or-Nothing Thinking"
-          reframedThought="I've made some mistakes, but I've also had many successes. Not everything has to be perfect to be valuable."
-        />
+        {analyzeThoughtMutation.isPending && (
+          <Card className="p-8 text-center">
+            <Loader2 className="h-8 w-8 animate-spin text-ring mx-auto mb-4" />
+            <p className="text-sm text-muted-foreground">
+              Analyzing your thought patterns...
+            </p>
+          </Card>
+        )}
+
+        {aiAnalysis && (
+          <AIReframeCard
+            originalThought={responses[2] || responses[0]}
+            thinkingError={aiAnalysis.thinkingError}
+            reframedThought={aiAnalysis.reframedThought}
+            onAccept={handleAcceptSuggestion}
+          />
+        )}
       </div>
     );
   }
